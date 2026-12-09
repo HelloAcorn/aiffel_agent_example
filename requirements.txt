@@ -1,0 +1,7 @@
+langgraph==1.2.25
+openai==3.66.0
+pydantic==2.14.4
+feedparser==6.0.14
+requests==2.34.2
+trafilatura==2.4.0
+python-dotenv==1.2.4
