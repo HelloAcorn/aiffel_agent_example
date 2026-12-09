@@ -7,6 +7,22 @@ START → ① collect → ② select → ③ draft → ④ verify → ⑤ publis
          수집         선별         요약         검수          발행
 ```
 
+**실습 프로젝트 「나만의 뉴스레터 에이전트 구축하기」**의 코드와 보고서는 `src/`에, 실습 문서는 `docs/`에, 예약 실행 설정은 `.github/`에 있습니다. 의존성 목록은 저장소 루트에 둡니다.
+
+```
+newsletter/
+├── src/
+│   ├── graph.py            # LangGraph 워크플로우 (State · 노드 다섯 개 · build())
+│   ├── run.py              # 실행 스크립트 (--until, --dry-run)
+│   ├── audience.yaml       # 타깃 독자, 중요도 기준, 제외 조건, 보낼 건수
+│   ├── store/metrics.jsonl # 실행·검수 기록 (실행마다 한 줄 추가)
+│   └── REPORT.md           # 결과 보고서 양식
+├── .env.example            # .env 로 복사해서 키를 채움
+├── requirements.txt        # 의존성 패키지 목록
+├── docs/                   # 장별 따라하기 + 과제로 가져갈 때 볼 것
+└── .github/workflows/daily.yml   # 매일 한국 시간 07:30 자동 실행
+```
+
 ## 1. 설치
 
 Python 3.11 이상이 필요합니다. 저장소의 `newsletter` 브랜치를 내려받아 저장소 폴더에서 실행합니다.
@@ -15,7 +31,7 @@ Python 3.11 이상이 필요합니다. 저장소의 `newsletter` 브랜치를 �
 py -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 Copy-Item .env.example .env
-.venv\Scripts\python tests\test_graph.py     # 키 없이 한 바퀴: "통과" 두 줄이 나오면 준비 끝
+.venv\Scripts\python src/run.py --help      # API 키 없이 설치 확인
 ```
 
 ## 2. 노드 하나씩 실행
@@ -23,29 +39,15 @@ Copy-Item .env.example .env
 `--until`로 원하는 노드에서 멈추고, 노드마다 채운 State 칸을 확인합니다.
 
 ```powershell
-.venv\Scripts\python -m src.run --until collect   # ① 수집까지 (API 키 없이)
-.venv\Scripts\python -m src.run --until select    # ② 선별까지 (.env 에 OPENAI_API_KEY)
-.venv\Scripts\python -m src.run --dry-run         # 끝까지, 디스코드로는 보내지 않음
-.venv\Scripts\python -m src.run                   # .env 의 DRY_RUN=0 이면 실제 전송
+.venv\Scripts\python src/run.py --until collect   # ① 수집까지 (API 키 없이)
+.venv\Scripts\python src/run.py --until select    # ② 선별까지 (.env 에 OPENAI_API_KEY)
+.venv\Scripts\python src/run.py                   # 웹후크 URL이 있으면 전송, 없으면 출력만
 ```
 
-```
-[① 수집] collect
-     articles = 70건
-       - (OpenAI) Scaling a coordinated response to critical vulnerabilities
-       - (Hugging Face) SPECTER3: Embeddings for scientific search and patent retrieval
-       ...
-```
 
-막히면 [`docs/00-목차.md`](docs/00-목차.md)에서 해당 단계의 **막혔을 때**를 보세요.
+막히면 [실습 목차](docs/목차.md)에서 해당 단계의 **막혔을 때**를 보세요.
 
-## 구조 둘러보기
+## 3. 내 과제로 가져가기
 
-- [`docs/00-목차.md`](docs/00-목차.md): 환경 준비부터 노드 하나씩, 디스코드 발행, 매일 자동 실행까지
-- `src/graph.py`: State · 노드 다섯 개 · `build()`
-- `src/run.py`: 실행하면서 노드마다 바뀐 칸을 출력. `--until`, `--dry-run`
-- `tests/test_graph.py`: API 키·인터넷 없이 그래프 한 바퀴 (가짜 LLM)
-- `.github/workflows/daily.yml`: 매일 한국 시간 07:30 자동 실행
-- [`src/advanced/`](src/advanced/): 같은 에이전트의 확장 구현
+이 예제는 **참고용**입니 여러분들의 창의력과 개발 실력을 맘껏 뽐내주세요!
 
-직접 추가한 코드와 문서는 MIT 라이선스로 제공합니다.

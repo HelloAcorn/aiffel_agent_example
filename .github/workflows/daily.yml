@@ -1,5 +1,8 @@
 name: 매일 브리핑
 
+# 주의: 예약 실행(schedule)과 Actions 탭의 Run workflow 버튼은 이 파일이 저장소의 기본 브랜치(보통 main)에
+#       있을 때만 동작합니다. 다른 브랜치에서 시험하려면: gh workflow run daily.yml --ref <브랜치> -f dry_run=true
+
 on:
   schedule:
     - cron: "30 22 * * *"   # ① UTC 22:30 = KST 07:30 (몇 분~한 시간 밀릴 수 있음)
@@ -25,9 +28,16 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: 브리핑 생성·발행
-        run: python -m src.run ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: python src/run.py ${{ inputs.dry_run && '--dry-run' || '' }}
         env:                 # ④ 비밀값은 여기로만 들어간다
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          DRY_RUN: "0"
           TZ: Asia/Seoul
+
+      - name: 실행 기록 보관
+        if: always()         # ⑤ 실패한 실행도 src/store/metrics.jsonl 을 남긴다 (Actions 탭 → 실행 → Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: metrics
+          path: src/store/metrics.jsonl
+          if-no-files-found: ignore

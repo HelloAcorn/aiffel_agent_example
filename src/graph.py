@@ -1,30 +1,38 @@
 """뉴스레터 에이전트 (바닐라 버전): 수집 → 선별 → 요약 → 검수 → 발행.
 
 노드 다섯 개가 한 줄로 이어지고, 노드마다 State 칸을 하나씩 채웁니다.
-불러오기만 해서는 아무 일도 일어나지 않습니다. 실행은 python -m src.run 으로 합니다.
+불러오기만 해서는 아무 일도 일어나지 않습니다. 실행은 python src/run.py 로 합니다.
 """
 
 import json
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import TypedDict
 
 import feedparser
 import requests
 import trafilatura
+import yaml
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
 # ─────────────────────────── 설정 ───────────────────────────
+# 누구를 위해, 무엇을 중요하게 고를지는 코드가 아니라 audience.yaml 에 둡니다.
+AUDIENCE = yaml.safe_load(Path(__file__).with_name("audience.yaml").read_text(encoding="utf-8"))
+READER = AUDIENCE["reader"]
+IMPORTANCE = AUDIENCE["importance"]
+EXCLUDE = AUDIENCE.get("exclude", [])
+PICK_N = AUDIENCE.get("pick_n", 5)   # 하루에 보낼 기사 수
+
 SOURCES = {
     "OpenAI": "https://openai.com/news/rss.xml",
     "Hugging Face": "https://huggingface.co/blog/feed.xml",
     "TechCrunch": "https://techcrunch.com/category/artificial-intelligence/feed/",
     "AI타임스": "https://www.aitimes.com/rss/allArticle.xml",
 }
-MODEL = os.getenv("OPENAI_MODEL") or "gpt-4.1-mini"
-PICK_N = 5            # 하루에 보낼 기사 수
+MODEL = os.getenv("OPENAI_MODEL") or "gpt-6.1-terra"
 MIN_BODY = 500        # 본문이 이보다 짧으면 요약하지 않는다
 HEADERS = {"User-Agent": "aiffel-newsletter-agent/0.1"}
 TIMEOUT = 15          # 응답 없는 사이트 하나 때문에 전체가 멈추지 않게
@@ -33,6 +41,7 @@ TIMEOUT = 15          # 응답 없는 사이트 하나 때문에 전체가 멈�
 # ─────────────────────────── State ───────────────────────────
 class State(TypedDict, total=False):
     hours: int                # 입력: 최근 몇 시간 기사를 모을지
+    dry_run: bool             # 입력: 웹후크가 있어도 전송을 건너뛸지
     articles: list[dict]      # ① 수집이 채움
     picked: list[dict]        # ② 선별이 채움
     drafts: list[dict]        # ③ 요약이 채움
@@ -48,7 +57,7 @@ class Picks(BaseModel):
 class Draft(BaseModel):
     headline: str = Field(description="한국어 제목, 40자 이내")
     summary: str = Field(description="원문 내용만으로 쓴 한국어 세 문장 요약")
-    why: str = Field(description="AI 개발자에게 왜 중요한지 한국어 한 문장")
+    why: str = Field(description=f"독자({READER})에게 왜 중요한지 한국어 한 문장")
 
 
 class Verdict(BaseModel):
@@ -57,7 +66,6 @@ class Verdict(BaseModel):
 
 
 # ─────────────────────────── 바깥과 닿는 함수 ───────────────────────────
-# 테스트(tests/test_graph.py)에서는 이 세 함수만 가짜로 바꿔 끼웁니다.
 def ask(schema: type[BaseModel], system: str, user: str) -> BaseModel:
     """LLM 을 한 번 부르고, 답을 schema 모양의 객체로 받는다 (구조화된 출력)."""
     from openai import OpenAI
@@ -66,7 +74,6 @@ def ask(schema: type[BaseModel], system: str, user: str) -> BaseModel:
         model=MODEL,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
         response_format=schema,
-        temperature=0,
     )
     return res.choices[0].message.parsed
 
@@ -121,9 +128,10 @@ def collect(state: State) -> dict:
 
 
 SELECT_PROMPT = (
-    "당신은 국내 AI 개발자를 위한 뉴스 편집자입니다. "
-    "후보 기사 목록에서 독자에게 가장 중요한 기사를 고릅니다. "
-    "같은 사건을 다룬 기사는 하나만 고르고, 광고·행사 안내는 고르지 않습니다."
+    "당신은 뉴스 편집자입니다. 후보 기사 목록에서 아래 독자에게 가장 중요한 기사를 고릅니다.\n"
+    f"독자: {READER}\n"
+    f"중요도 기준: {IMPORTANCE}\n"
+    f"고르지 않는 것: {'; '.join(EXCLUDE)}"
 )
 
 
@@ -175,8 +183,12 @@ def verify(state: State) -> dict:
     return {"verified": verified}
 
 
+def discord_webhook(dry_run: bool = False) -> str:
+    return "" if dry_run else os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+
+
 def publish(state: State) -> dict:
-    """⑤ 발행: 검수를 통과한 기사를 디스코드 메시지로 만든다. DRY_RUN=1 이면 보내지 않고 출력만."""
+    """⑤ 발행: 웹후크가 있으면 전송하고, 없거나 미리보기 요청이면 출력한다."""
     items = state.get("verified", [])
     today = datetime.now().strftime("%Y-%m-%d")
     embeds = [{
@@ -192,15 +204,17 @@ def publish(state: State) -> dict:
         })
     message = {"username": "AI 브리핑", "embeds": embeds}
 
-    if os.getenv("DRY_RUN", "1") != "0":             # 기본값은 '보내지 않음'
+    url = discord_webhook(state.get("dry_run", False))
+    if not url:
         print(json.dumps(message, ensure_ascii=False, indent=2))
         return {"message": message}
 
-    url = os.getenv("DISCORD_WEBHOOK_URL")
-    if not url:
-        raise RuntimeError("DISCORD_WEBHOOK_URL 이 비어 있습니다. .env 에 웹후크 주소를 넣거나 DRY_RUN=1 로 실행하세요.")
-    res = requests.post(url, json=message, timeout=TIMEOUT)
-    res.raise_for_status()                           # 실패는 실패로: 자동 실행이 빨간불을 켠다
+    try:
+        res = requests.post(url, json=message, timeout=TIMEOUT)
+        res.raise_for_status()
+    except requests.RequestException as e:
+        reason = f"HTTP {e.response.status_code}" if e.response is not None else type(e).__name__
+        raise RuntimeError(f"디스코드 전송 실패: {reason}") from None
     return {"message": message}
 
 

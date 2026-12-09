@@ -1,4 +1,4 @@
-# 02. 설계: State와 그래프
+# 1. 설계: State와 그래프
 
 ## 할 일
 
@@ -16,7 +16,7 @@
 
 ## 코드
 
-[`src/graph.py`](../src/graph.py)의 State는 칸 이름과 타입뿐입니다.
+[`graph.py`](../src/graph.py)의 State는 칸 이름과 타입뿐입니다.
 
 ```python
 class State(TypedDict, total=False):
@@ -58,7 +58,7 @@ graph TD;
 
 ## 바깥과 닿는 함수는 따로 둔다
 
-인터넷이나 LLM을 부르는 일은 노드 안에 직접 쓰지 않고 함수 세 개로 뺐습니다. 테스트는 이 세 개만 가짜로 바꿔 끼웁니다(01장에서 돌린 것).
+인터넷이나 LLM을 부르는 일은 노드 안에 직접 쓰지 않고 함수 세 개로 뺐습니다. 소스를 바꾸거나 다른 LLM을 쓸 때 이 세 개만 고치면 됩니다.
 
 | 함수 | 하는 일 |
 |---|---|
@@ -68,10 +68,10 @@ graph TD;
 
 ## 실행해서 확인
 
-[`src/run.py`](../src/run.py)는 그래프를 한 번 돌리면서 **노드가 시작할 때 이름을, 끝날 때 채운 칸을** 찍습니다. `--until`로 원하는 노드에서 멈출 수 있어서, 다음 장부터 노드를 하나씩 확인합니다.
+[`run.py`](../src/run.py)는 그래프를 한 번 돌리면서 **노드가 시작할 때 이름을, 끝날 때 채운 칸을** 찍습니다. `--until`로 원하는 노드에서 멈출 수 있어서, 다음 장부터 노드를 하나씩 확인합니다.
 
 ```powershell
-.venv\Scripts\python -m src.run --help
+.venv\Scripts\python src/run.py --help
 ```
 
 ```
@@ -92,3 +92,9 @@ options:
        - (OpenAI) Scaling a coordinated response to critical vulnerabilities
        ...
 ```
+
+## 내 과제에서는
+
+- 노드를 이 다섯 개로 맞출 필요는 없습니다. 다만 과제 필수 5단계(수집 · 선별 · 요약 · 검수 · 발행)는 그래프 어딘가에 **모두** 있어야 합니다.
+- 재생성 루프나 병렬처럼 6-1의 패턴을 쓰면 State 칸이 늘어납니다. 코드보다 위의 **노드 · 읽는 칸 · 채우는 칸 표**를 먼저 다시 그리세요.
+- REPORT 4번(파이프라인 구조도)은 `build().get_graph().draw_mermaid()` 출력을 그대로 붙이면 됩니다.
